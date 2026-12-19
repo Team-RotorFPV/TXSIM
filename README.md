@@ -1,158 +1,169 @@
 # TXSIM
 
-TXSIM runs the [EdgeTX Companion v3.0.0-rc1](https://github.com/EdgeTX/edgetx/releases/tag/v3.0.0-rc1) TX16S simulator in your browser. The 3D Mark II uses Mode 2 by default. EdgeTX draws both screens, handles the radio menus and mixes the channels. A local Node.js server connects the browser to ArduPilot SITL.
+A RadioMaster TX16S Mark II in your browser, running the [EdgeTX v3.0.0-rc1](https://github.com/EdgeTX/edgetx/releases/tag/v3.0.0-rc1) simulator firmware. EdgeTX draws the screen, handles the menus and mixes the channels. You move the sticks and switches on a 3D model in Mode 2, and a local Node.js server can send the channels to ArduPilot SITL.
 
-## First session
+## Quick start
 
-1. Double-click **Start TXSIM.cmd** for the radio, or **Start TXSIM with SITL.cmd** for the radio and a local ArduCopter simulation. Keep the launcher window open.
-2. Wait for **EdgeTX 3.0.0-rc1** and live channel readings. Drag the sticks or use **WASD** and the **arrow keys**. The throttle holds when you release it. Click **Center sticks** to return it to low.
-3. Press **SYS** on the radio and tap **Tools → Channel Monitor**. Roll or drag the red wheel to move the selection. Click the wheel to select, hold for a long press and use **RTN** to go back. Press **N** to enlarge the LCD.
-4. With the SITL launcher, select **Connect SITL**. Wait for **SITL confirmed** before relying on receiver feedback. The bridge checks the channel values returned by ArduCopter. Select **Disconnect** before closing your session.
+You need [Node.js](https://nodejs.org/) 22.18 or newer and a current browser with WebGL.
 
-The **Sound off** button enables tones and the bundled English voice pack. Changes to radio settings live in your browser's IndexedDB. Power off the radio before closing the page so EdgeTX can finish saving. The two launchers use different ports, so their saved models are separate. Reopening the same URL in the same browser profile restores its card.
+```bash
+git clone https://github.com/Team-RotorFPV/TXSIM.git
+cd TXSIM
+```
 
-The [hardware layout](docs/radio.md), [firmware and asset details](docs/firmware.md) and [acceptance review](docs/verification.md) describe what is simulated and how it was tested.
+On Windows, double-click one of the launchers and keep its window open.
 
-## Requirements
+| Launcher | What it starts | Address |
+| --- | --- | --- |
+| `Start TXSIM.cmd` | The radio | `http://127.0.0.1:5716/` |
+| `Start TXSIM with SITL.cmd` | The radio and a disarmed ArduCopter quad | `http://127.0.0.1:5719/` |
 
-- [Node.js](https://nodejs.org/) `>= 22.18`
-- A modern browser with WebAssembly (`SharedArrayBuffer` via cross-origin isolation) and WebGL
+The first run installs dependencies and builds the app. The SITL launcher also needs Mission Planner's copy of ArduCopter at `%USERPROFILE%\Documents\Mission Planner\sitl\ArduCopter.exe`.
 
-## Easy Start
-
-### Windows one-click launchers
-
-- **`Start TXSIM.cmd`**: Installs npm dependencies (`npm ci`) if `node_modules` is missing, builds if needed, and runs `npm start -- --open` at `http://127.0.0.1:5716/`.
-  - Preserves the default external SITL target (`UDP 127.0.0.1:5501`) and read-only telemetry listener (`udp:14551`).
-- **`Start TXSIM with SITL.cmd`** *(optional)*: Launches a self-contained, disarmed ArduCopter quad simulation using your preinstalled `%USERPROFILE%\Documents\Mission Planner\sitl\ArduCopter.exe`, paired with TXSIM on `http://127.0.0.1:5719/`.
-  - Uses an isolated TXSIM working directory in `%LOCALAPPDATA%\TXSIM\sitl` with its own `txsim.parm` (`MAV1_RC_CHAN 12`) so Mission Planner, other sims, and physical hardware are never modified or stopped.
-  - Uses dedicated ports (`--port 5719 --sitl-port 5561 --telemetry udp:15461`) so it does not collide with Mission Planner on UDP `14551`.
-  - Checks that TCP `5719`, UDP `5561`, and UDP `15461` are free before starting, runs `ArduCopter.exe` in a hidden window, and cleans up the spawned SITL process when stopped.
-  - Never sends arming or flight commands, and sends no RC frames until you click **Connect SITL** in the browser.
-
-### Command line
+On other systems, or from a terminal:
 
 ```bash
 npm ci
 npm start -- --open
 ```
 
-Available `npm start --` options:
+## First session
 
-| Flag | Default | Purpose |
-| --- | --- | --- |
-| `--open` / `--no-open` | `--no-open` | Open (or skip opening) the default browser |
-| `--port N` | `5716` | Web server port on `127.0.0.1` |
-| `--sitl-port N` | `5501` | UDP port on `127.0.0.1` for 16-channel RC output |
-| `--telemetry SOURCE` | `udp:14551` | Read-only MAVLink telemetry source (`udp:PORT`, `tcp:PORT`, or `off`) |
-| `--no-build` | build if needed | Serve existing `dist/` without rebuilding |
-| `--help` | — | Show CLI help |
+1. Wait for **EdgeTX 3.0.0-rc1** and the live channel readings.
+2. Drag the sticks, or use **WASD** and the **arrow keys**. Throttle stays where you leave it. The other three axes spring back.
+3. Hold **TELE** to open EdgeTX's Channel Monitor. **PAGE+** shows the next group of channels and **RTN** goes back.
+4. Press **SYS** for the EdgeTX menu. Tap the touchscreen, or turn the red wheel to move and click it to select. Press **N** to enlarge the screen.
+5. With SITL running, click **Connect SITL** and wait for **SITL confirmed**. That means ArduPilot reported the same channel values back. Click **Disconnect** when you are done.
 
-For frontend development with hot reload and the same `/sitl` bridge:
+**Sound off** toggles tones and the English voice pack.
 
-```bash
-npm run dev
-```
+Radio settings are saved in your browser's IndexedDB. Power off the radio before closing the page so EdgeTX can finish saving. Each port has its own storage, so the two launchers keep separate models.
 
 ## Controls
 
 ### Mouse and touch
 
-- **3D radio**: Drag gimbals (left vertical throttle holds position; yaw, pitch, and roll spring back to center), click/drag switches `SA`–`SH`, dials `S1`/`S2`, sliders `LS`/`RS`, 6-position selector `1`–`6`, trims `T1`–`T6`, navigation buttons, rotary wheel (`ENTER` + drag/scroll), and touchscreen LCD. Drag the background to orbit, scroll to zoom, and double-click the background to reset the view.
-- **Instrument panel**: Accessible 2D LCD with navigation/wheel keys, live 16-channel µs output bars, switches, 6-position selector, knobs/sliders, and a **Center sticks** button (centers sprung sticks and lowers throttle before connecting SITL).
+- Drag the sticks, knobs `S1` and `S2`, and side sliders `LS` and `RS`.
+- Click the switches `SA` to `SH`, the six selector buttons, the trims and the radio keys.
+- Click the red wheel to select. Drag or scroll it to move.
+- Tap the LCD as a touchscreen.
+- Drag the background to orbit, scroll to zoom and double-click to reset the view. The **Camera view** menu jumps to the front, sides, rear or a close-up.
+
+The panel beside the model has a flat copy of the screen, all 16 channel bars and a **Center sticks** button that also lowers the throttle.
 
 ### Keyboard
 
+Press `?` in the app for this list.
+
 | Keys | Control |
 | --- | --- |
-| `W` / `S` | Throttle (holds position) |
-| `A` / `D` | Yaw (springs back) |
-| `↑` / `↓` | Pitch (springs back) |
-| `←` / `→` | Roll (springs back) |
-| `Shift` + `A` / `D` | Physical trim `T4` (left horizontal / yaw) |
-| `Shift` + `W` / `S` | Physical trim `T3` (left vertical / throttle) |
-| `Shift` + `↑` / `↓` | Physical trim `T2` (right vertical / pitch) |
-| `Shift` + `←` / `→` | Physical trim `T1` (right horizontal / roll) |
+| `W` / `S` | Throttle |
+| `A` / `D` | Yaw |
+| `↑` / `↓` | Pitch |
+| `←` / `→` | Roll |
+| `Shift` + `W` / `S` | Throttle trim `T3` |
+| `Shift` + `A` / `D` | Yaw trim `T4` |
+| `Shift` + `↑` / `↓` | Pitch trim `T2` |
+| `Shift` + `←` / `→` | Roll trim `T1` |
 | `I` / `K`, `O` / `L` | Trims `T5`, `T6` |
-| `1`–`5`, `7` (`Shift` reverses) | 3-way switches `SA`–`SE`, `SG` |
-| `6`, `8` | `SF` (2-way toggle), `SH` (momentary while held) |
-| `9` / `0` | 6-position selector previous / next |
+| `1` to `5`, `7` | Switches `SA` to `SE` and `SG`. Add `Shift` to go the other way |
+| `6`, `8` | `SF` toggle, `SH` while held |
+| `9` / `0` | Six-position selector, previous or next |
 | `R`/`F`, `T`/`G`, `Y`/`H`, `U`/`J` | `LS`, `S1`, `S2`, `RS` |
-| `Z`, `X`, `C`, `PgUp`, `PgDn`, `Backspace`/`Esc` | `SYS`, `MDL`, `TELE`, `PAGE-`, `PAGE+`, `RTN` |
-| `,` / `.`, `Enter` | Rotary wheel turn / press (`ENTER`) |
-| `P` | Power on/off |
-| `V`, `N`, `M`, `?` / `F1` | Reset view, enlarge screen, mute/unmute, keyboard help |
+| `Z`, `X`, `C` | `SYS`, `MDL`, `TELE` |
+| `PgUp`, `PgDn` | `PAGE-`, `PAGE+` |
+| `Backspace` or `Esc` | `RTN` |
+| `,` / `.`, `Enter` | Turn and press the wheel |
+| `P` | Power |
+| `V`, `N`, `M` | Reset view, enlarge screen, sound |
 
-## Custom ArduPilot SITL Pairing
+## ArduPilot SITL
 
-Start ArduPilot SITL with `--no-rcin` so MAVProxy or an attached joystick does not override TXSIM's RC frames:
+### With the Windows launcher
+
+`Start TXSIM with SITL.cmd` is built to stay out of Mission Planner's way.
+
+- It runs ArduCopter from its own folder, `%LOCALAPPDATA%\TXSIM\sitl`.
+- It uses TCP `5719`, UDP `5561` for RC and UDP `15461` for telemetry. If any of them is taken, it says so and exits.
+- It never arms the vehicle or sends flight commands. No RC is sent until you click **Connect SITL**.
+- Closing it also stops the ArduCopter process it started.
+
+### With your own SITL
+
+Start SITL with `--no-rcin` so a joystick or MAVProxy doesn't override TXSIM, then start TXSIM.
 
 ```bash
 sim_vehicle.py -v ArduCopter --no-rcin
 ```
 
-### SITL inside WSL
+TXSIM sends 16 channels to UDP `127.0.0.1:5501` and listens for telemetry on UDP `14551`. To show **SITL confirmed**, ArduPilot has to stream `RC_CHANNELS`, for example with `MAV1_RC_CHAN 12` or `SR1_RC_CHAN`, from the same system ID as its heartbeat.
 
-With WSL 2's default NAT networking, Windows forwards loopback TCP into Linux but not UDP. RC frames sent to `127.0.0.1:5501` on Windows never reach a SITL running in WSL, and TXSIM reports **No SITL found**. TXSIM only sends to `127.0.0.1`, so it cannot target the WSL address instead. Use one of these:
-
-- Run SITL on Windows, for example with **`Start TXSIM with SITL.cmd`**.
-- Switch WSL to [mirrored networking](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking), which shares loopback between Windows and Linux. This has not been tested with TXSIM.
-
-### Telemetry
-
-If Mission Planner or another GCS already owns UDP `14551`, configure SITL to mirror telemetry to a dedicated UDP port (or connect read-only to one of SITL's TCP serial ports) and override `--telemetry`:
+If Mission Planner already owns UDP `14551`, point TXSIM somewhere else.
 
 ```bash
-# Example: custom RC port 5561 and dedicated UDP telemetry port 15461
-npm start -- --sitl-port 5561 --telemetry udp:15461 --open
+# Separate RC and telemetry ports
+npm start -- --sitl-port 5561 --telemetry udp:15461
 
-# Example: read-only TCP telemetry from SITL serial port
-npm start -- --telemetry tcp:5762 --open
+# Read telemetry from a SITL TCP serial port
+npm start -- --telemetry tcp:5762
 
-# Example: disable telemetry confirmation
-npm start -- --telemetry off --open
+# Send without confirmation
+npm start -- --telemetry off
 ```
 
-For TXSIM to report **SITL confirmed**, ArduPilot must stream `RC_CHANNELS` (for example `MAV1_RC_CHAN 12` or `SR1_RC_CHAN`) and TXSIM must observe a fresh ArduPilot `HEARTBEAT` and matching `RC_CHANNELS` values from the **same** MAVLink system ID.
+### SITL inside WSL
 
-## Real Firmware and Limitations
+With WSL 2's default NAT networking, UDP sent to `127.0.0.1` on Windows never reaches Linux, so TXSIM shows **No SITL found**. TXSIM only sends to `127.0.0.1`. Run SITL on Windows instead, or switch WSL to [mirrored networking](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking). I haven't tested TXSIM with mirrored networking.
 
-This is the genuine EdgeTX TX16S WebAssembly simulator build. The virtual radio has no RF link, external module or physical serial port. The USB bootloader and flashing a transmitter are outside its scope.
+## Command-line options
 
-The bundled **TXSIM** model provides the following outputs.
+Pass these after `npm start --`.
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--open` | off | Open the default browser |
+| `--port N` | `5716` | Web server port |
+| `--sitl-port N` | `5501` | UDP port for RC output |
+| `--telemetry SOURCE` | `udp:14551` | `udp:PORT`, `tcp:PORT` or `off` |
+| `--no-build` | off | Serve the existing `dist/` folder |
+| `--help` | | Show help |
+
+## Channel map
+
+The bundled model is named `TXSIM`.
 
 | Channel | Input |
 | --- | --- |
-| 1–4 | Aileron, elevator (reversed for ArduCopter), throttle and rudder |
-| 5 | Six-position selector, calibrated to reach all six ArduCopter mode slots |
-| 6–9 | S1, S2, LS and RS |
-| 10–16 | SA, SB, SC, SD, SE, SF and momentary SH |
-| 17 | SG, visible in EdgeTX's Channel Monitor on the 17–24 page |
+| 1 to 4 | Roll, pitch, throttle, yaw. Pitch is reversed for ArduCopter |
+| 5 | Six-position selector, one ArduCopter flight-mode slot per button |
+| 6 to 9 | `S1`, `S2`, `LS`, `RS` |
+| 10 to 16 | `SA`, `SB`, `SC`, `SD`, `SE`, `SF`, `SH` |
+| 17 | `SG` |
 
-The external RC link carries CH1–16. If you need SG in SITL, assign it to an available channel in that range through EdgeTX. The disconnect behavior assumes the first four channels use the supplied stick order. Recheck that mapping before connecting a custom model.
+SITL only receives channels 1 to 16. To use `SG` there, reassign it in EdgeTX.
 
-- **Cross-origin isolation**: The EdgeTX WebAssembly runtime requires `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, which `npm start` and Vite dev/preview both send.
-- **Firmware / WebGL availability**: If the EdgeTX WebAssembly/SD card assets (`src/firmware` and `public/firmware`) are unavailable or fail to load, TXSIM reports the startup error while keeping the UI inspectable. If WebGL is unavailable, the screen, channels, keyboard, and panel controls still work.
-- **Loopback-only bridge**: HTTP and WebSocket endpoints bind strictly to `127.0.0.1` and reject non-loopback addresses, unexpected `Host`/`Origin` headers, and invalid subprotocols.
-- **Neutral-on-exit & telemetry scope**: Disconnecting, powering off, stale mixer frames, graceful server shutdown, or losing window focus (unless **Stay connected when this window loses focus** is checked) sends a mixer-derived neutral frame (centered sticks, low throttle). Abruptly killing the server process or losing power cannot guarantee final UDP delivery. Telemetry readback confirms recent `RC_CHANNELS` state rather than individual UDP datagram delivery.
+## Limitations
 
-## Tests
+- There is no RF link, external module, serial port, USB bootloader or firmware flashing.
+- Disconnecting, powering off, stopping the server or losing window focus sends one last frame with centered sticks and low throttle. Ticking **Stay connected when this window loses focus** turns off the focus case. SITL keeps the last values it receives, and killing the server process or losing power can skip that frame.
+- The neutral frame assumes the first four channels keep the order above. Check this before you connect your own model.
+- The server only accepts connections from your own computer.
+
+## Development
 
 ```bash
-npm test
+npm run dev        # hot reload at http://127.0.0.1:5717/
+npm test           # app and SITL bridge tests
 npm run typecheck
-npm run verify
+npm run verify     # typecheck, build, firmware checksums and every test
 ```
 
-`npm test` runs Node tests in `tests/app` and `tests/sitl` (works on a fresh clone without a prior build), including isolated Playwright browser tests in `tests/app/fixtures/` that swap firmware and 3D radio modules for test doubles only during testing.
+The browser tests need Edge, Chrome or a Playwright Chromium. Run `test:app`, `test:sitl`, `test:radio`, `test:firmware` or `verify:assets` on their own with `npm run`.
 
-For full acceptance verification (typecheck, production build, firmware asset SHA-256 verification, and all nested test suites across `tests/app`, `tests/sitl`, `tests/radio*.test.ts`, and `tests/firmware`), run:
+## More documentation
 
-```bash
-npm run verify
-```
+- [3D radio and control layout](docs/radio.md)
+- [Firmware, assets and default model](docs/firmware.md)
+- [Acceptance review](docs/verification.md)
 
-Individual suites are also available via `npm run test:app`, `npm run test:sitl`, `npm run test:radio`, `npm run test:firmware`, `npm run verify:assets`, and `npm run test:all`. The firmware browser tests build a temporary copy of the app.
-#   T X S I M  
- #   T X S I M  
- 
+The EdgeTX firmware and SD card assets in `public/firmware/` are licensed under [GPLv2](public/firmware/LICENSE).
