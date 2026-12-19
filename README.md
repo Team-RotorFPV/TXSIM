@@ -154,4 +154,5 @@ npm run verify
 
 Individual suites are also available via `npm run test:app`, `npm run test:sitl`, `npm run test:radio`, `npm run test:firmware`, `npm run verify:assets`, and `npm run test:all`. The firmware browser tests build a temporary copy of the app.
 #   T X S I M  
+ #   T X S I M  
  
