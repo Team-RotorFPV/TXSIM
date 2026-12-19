@@ -25,6 +25,13 @@ export interface BridgeOptions {
   telemetry: TelemetrySource | null;
   /** Leave upgrades for other paths alone, so Vite can have them. */
   shareUpgrades?: boolean;
+  /** Set false when a central upgrade router dispatches /sitl. */
+  autoRegister?: boolean;
+}
+
+export interface BridgeHandle {
+  close(): Promise<void>;
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
 }
 
 export const DEFAULT_BRIDGE: BridgeOptions = {
@@ -49,7 +56,7 @@ const NEUTRAL_GAP_MS = 20;
  * Adds the SITL link to an HTTP server. Opening the WebSocket is the opt-in:
  * until a page does that, no UDP socket exists. One page at a time.
  */
-export function attachBridge(server: Server, options: BridgeOptions): { close(): Promise<void> } {
+export function attachBridge(server: Server, options: BridgeOptions): BridgeHandle {
   const sockets = new WebSocketServer({
     noServer: true,
     maxPayload: MESSAGE_BYTES,
@@ -57,11 +64,16 @@ export function attachBridge(server: Server, options: BridgeOptions): { close():
     handleProtocols: (offered) => (offered.has(SITL_PROTOCOL) ? SITL_PROTOCOL : false),
   });
   let active: Link | null = null;
+  let closed = false;
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const pathname = (req.url ?? '').split('?')[0];
     if (pathname !== SITL_PATH) {
       if (!options.shareUpgrades) refuse(socket, '404 Not Found');
+      return;
+    }
+    if (closed) {
+      refuse(socket, '503 Service Unavailable');
       return;
     }
     const port = (server.address() as AddressInfo | null)?.port ?? 0;
@@ -77,6 +89,10 @@ export function attachBridge(server: Server, options: BridgeOptions): { close():
       while (active?.closing) await active.closing;
       // This page may itself have gone while it waited.
       if (ws.readyState !== ws.OPEN) return;
+      if (closed) {
+        ws.close(1001, 'bridge stopping');
+        return;
+      }
       if (active) {
         ws.close(CLOSE.busy, 'another TXSIM window has the link');
         return;
@@ -87,11 +103,13 @@ export function attachBridge(server: Server, options: BridgeOptions): { close():
       active = link;
     });
   };
-  server.on('upgrade', onUpgrade);
+  if (options.autoRegister !== false) server.on('upgrade', onUpgrade);
 
   return {
+    handleUpgrade: onUpgrade,
     async close() {
-      server.off('upgrade', onUpgrade);
+      closed = true;
+      if (options.autoRegister !== false) server.off('upgrade', onUpgrade);
       await active?.close(1001, 'server stopping');
       for (const ws of sockets.clients) ws.terminate();
       sockets.close();
@@ -198,6 +216,7 @@ class Link {
       entry.heartbeatAt = event.ardupilot ? now : -Infinity;
       return;
     }
+    if (event.type !== 'rc') return;
     const ours = this.#recent.some(
       (frame) =>
         now - frame.at < ECHO_WINDOW_MS && frame.us.every((value, i) => value === event.channels[i]),

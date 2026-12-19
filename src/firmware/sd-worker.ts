@@ -1,4 +1,5 @@
 import { SdFlushQueue, SdStore } from './persist.ts';
+import { PROFILE_DBS, applyProfileDefault } from './profiles.ts';
 import { answerCall, readCall, type SdMessage, type ToSd } from './protocol.ts';
 import { SdCard, type SavedFile } from './sdcard.ts';
 import { readZip } from './zip.ts';
@@ -29,10 +30,10 @@ function post(message: SdMessage): void {
 }
 
 async function openCard(message: Extract<ToSd, { type: 'open' }>): Promise<void> {
-  const { base, manifest, memory, trace } = message;
+  const { base, manifest, memory, trace, profile = 'txsim' } = message;
   try {
     if (typeof indexedDB !== 'undefined') {
-      store = await SdStore.open();
+      store = await SdStore.open(PROFILE_DBS[profile]);
     } else {
       console.warn('IndexedDB unavailable; SD card changes will not persist.');
       store = null;
@@ -56,11 +57,17 @@ async function openCard(message: Extract<ToSd, { type: 'open' }>): Promise<void>
       manifest.defaults.map(async (rel) => {
         const res = await fetch(`${base}defaults/${rel}`);
         if (!res.ok) throw new Error(`Failed to load default SD file ${rel}: ${res.status}`);
-        const data = new Uint8Array(await res.arrayBuffer());
+        const raw = new Uint8Array(await res.arrayBuffer());
+        const data = applyProfileDefault(profile, rel, raw);
         sd.addDefault(rel, data, now);
       }),
     );
 
+    for (const name of manifest.extras ?? []) {
+      const res = await fetch(`${base}${name}`);
+      if (!res.ok) throw new Error(`Failed to load SD card archive ${name}: ${res.status}`);
+      sd.mount(readZip(await res.arrayBuffer()));
+    }
     const sdRes = await fetch(`${base}${manifest.sdcard}`);
     if (!sdRes.ok) throw new Error(`Failed to load SD card archive ${manifest.sdcard}: ${sdRes.status}`);
     sd.mount(readZip(await sdRes.arrayBuffer()));

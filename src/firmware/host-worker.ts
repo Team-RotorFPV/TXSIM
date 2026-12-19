@@ -5,6 +5,7 @@ const LCD_WIDTH = 480;
 const LCD_HEIGHT = 272;
 const LCD_BYTES = LCD_WIDTH * LCD_HEIGHT * 2;
 const CHANNEL_COUNT = 16;
+const MODULE_BYTES = 512;
 const TICK_MS = 25; // 40 Hz mixer & LCD poll
 const BOOT_TIMEOUT_MS = 10_000;
 
@@ -28,6 +29,7 @@ interface HostExports {
   simuRotaryEncoderEvent: (steps: number) => void;
   simuTouchDown: (x: number, y: number) => void;
   simuTouchUp: () => void;
+  simuModuleReceive: (module: number, buf: number, len: number) => void;
 }
 
 const encoder = new TextEncoder();
@@ -35,6 +37,7 @@ const encoder = new TextEncoder();
 let ex: HostExports | null = null;
 let lcdBuf = 0;
 let chBuf = 0;
+let moduleBuf = 0;
 let loopTimer: ReturnType<typeof setInterval> | null = null;
 let stopping = false;
 
@@ -78,6 +81,16 @@ function emitChannels(exports: HostExports): void {
   post({ type: 'channels', us });
 }
 
+/** Hands the firmware what its internal RF module sent. */
+function receiveModule(bytes: Uint8Array): void {
+  if (!ex || !moduleBuf || stopping) return;
+  for (let at = 0; at < bytes.length; at += MODULE_BYTES) {
+    const part = bytes.subarray(at, at + MODULE_BYTES);
+    new Uint8Array(ex.memory.buffer).set(part, moduleBuf);
+    ex.simuModuleReceive(0, moduleBuf, part.length);
+  }
+}
+
 function applyInput(event: HardwareEvent): void {
   if (!ex || stopping) return;
   switch (event.type) {
@@ -108,6 +121,7 @@ async function boot(setup: ThreadSetup, utcOffset: number): Promise<void> {
         onSpawn: (tid, arg) => post({ type: 'spawn', tid, arg }),
         onAudio: (samples) => post({ type: 'audio', samples }, [samples.buffer]),
         onTrace: (text) => post({ type: 'trace', text }),
+        onModule: (bytes) => post({ type: 'module', bytes }, [bytes.buffer]),
       }),
     );
     const exports = instance.exports as unknown as HostExports;
@@ -126,7 +140,8 @@ async function boot(setup: ThreadSetup, utcOffset: number): Promise<void> {
 
     lcdBuf = exports.malloc(LCD_BYTES);
     chBuf = exports.malloc(CHANNEL_COUNT * 2);
-    if (!lcdBuf || !chBuf) throw new Error('WASM malloc failed for simulator buffers.');
+    moduleBuf = exports.malloc(MODULE_BYTES);
+    if (!lcdBuf || !chBuf || !moduleBuf) throw new Error('WASM malloc failed for simulator buffers.');
 
     exports.simuStartAsync(0, utcOffset);
 
@@ -181,11 +196,13 @@ function stop(): void {
     try {
       if (lcdBuf) ex.free(lcdBuf);
       if (chBuf) ex.free(chBuf);
+      if (moduleBuf) ex.free(moduleBuf);
     } catch {
       // Best-effort buffer cleanup before worker termination.
     }
     lcdBuf = 0;
     chBuf = 0;
+    moduleBuf = 0;
     ex = null;
   }
   post({ type: 'stopped' });
@@ -199,6 +216,9 @@ self.onmessage = (event: MessageEvent<ToHost>) => {
       break;
     case 'input':
       applyInput(message.event);
+      break;
+    case 'module':
+      receiveModule(message.bytes);
       break;
     case 'stop':
       stop();

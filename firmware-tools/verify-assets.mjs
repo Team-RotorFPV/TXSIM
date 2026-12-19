@@ -9,12 +9,17 @@ const FW_DIR = path.join(ROOT, 'public', 'firmware');
 export const EXPECTED = {
   wasm: {
     file: 'edgetx-tx16s-simulator.wasm',
-    size: 5_339_736,
-    sha256: '65d50a7299db4d0431835ea24b055a165571577792c71ee99f7e65bd6f6bcfe1',
+    // Built from the v3.0.0-rc1 source with edgetx-module-port.patch, see docs/firmware.md.
+    size: 5_341_761,
+    sha256: 'f5197a98ac963354706dee6360a127733346d8814f0a9f2fbdc3fae6e5de3931',
   },
   sdcard: {
     file: 'c480x272.zip',
     sha256: 'b116f3875a3d82e4da18d9b4a4da77a2555596e14039bd7184e790354acf48dc',
+  },
+  extras: {
+    file: 'elrs-yaapu.zip',
+    sha256: 'b9b148a58a1256922c881d7f291584a586fea9168eb48b5d7b8986a89464c459',
   },
   sounds: {
     file: 'edgetx-sdcard-sounds-en-2.12.3.zip',
@@ -44,6 +49,11 @@ function main() {
   const sdHash = sha256(sdPath);
   if (sdHash !== EXPECTED.sdcard.sha256) {
     throw new Error(`SD card archive mismatch: sha256=${sdHash}`);
+  }
+
+  const extrasHash = sha256(path.join(FW_DIR, EXPECTED.extras.file));
+  if (manifest.extras?.join() !== EXPECTED.extras.file || extrasHash !== EXPECTED.extras.sha256) {
+    throw new Error(`ELRS and Yaapu archive mismatch: ${manifest.extras}, sha256=${extrasHash}`);
   }
 
   if (manifest.sounds !== EXPECTED.sounds.file) {

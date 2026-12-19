@@ -25,3 +25,11 @@ export function rcChannels(us: readonly number[], version: 1 | 2, system = 1): B
   payload[40] = 16;
   return packet(65, 118, payload, version, system);
 }
+
+export function position(lat: number, lon: number, height: number, system = 1): Buffer {
+  const payload = Buffer.alloc(28);
+  payload.writeInt32LE(Math.round(lat * 1e7), 4);
+  payload.writeInt32LE(Math.round(lon * 1e7), 8);
+  payload.writeInt32LE(Math.round(height * 1000), 16);
+  return packet(33, 104, payload, 2, system);
+}

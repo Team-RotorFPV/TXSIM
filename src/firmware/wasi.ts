@@ -13,6 +13,7 @@ export interface WasiHooks {
   onLcdNotify?: () => void;
   onAudio?: (samples: Int16Array<ArrayBuffer>) => void;
   onTrace?: (text: string) => void;
+  onModule?: (bytes: Uint8Array<ArrayBuffer>) => void;
   onExit?: (code: number) => void;
 }
 
@@ -144,6 +145,11 @@ export function createWasiImports(setup: ThreadSetup, hooks: WasiHooks): WebAsse
       simuAuxSerialStop: () => {},
       simuAuxSerialSetBaudrate: () => {},
       simuAuxSerialSendBuffer: () => {},
+      simuModuleStart: () => {},
+      simuModuleStop: () => {},
+      simuModuleSendBuffer: (_module: number, buf: number, len: number): void => {
+        hooks.onModule?.(new Uint8Array(setup.memory.buffer, buf, len).slice());
+      },
     },
   };
 }

@@ -1,14 +1,16 @@
 /**
- * A receive-only MAVLink reader for two messages. It exists to answer one
- * question, "did ArduPilot get our sticks?", and has no way to send anything.
+ * A receive-only MAVLink reader for three messages. It answers "did ArduPilot
+ * get our sticks?" and "how far away is it?", and has no way to send anything.
  */
 
 const MSG_HEARTBEAT = 0;
+const MSG_GLOBAL_POSITION = 33;
 const MSG_RC_CHANNELS = 65;
 
 /** Full payload length and CRC seed for each message we read. */
 const KNOWN: Record<number, { length: number; seed: number }> = {
   [MSG_HEARTBEAT]: { length: 9, seed: 50 },
+  [MSG_GLOBAL_POSITION]: { length: 28, seed: 104 },
   [MSG_RC_CHANNELS]: { length: 42, seed: 118 },
 };
 
@@ -16,6 +18,7 @@ const MAV_AUTOPILOT_ARDUPILOTMEGA = 3;
 
 export type MavlinkEvent =
   | { type: 'heartbeat'; system: number; ardupilot: boolean }
+  | { type: 'position'; system: number; lat: number; lon: number; height: number }
   | { type: 'rc'; system: number; channels: number[] };
 
 /** CRC-16/MCRF4XX over the message, then over its seed byte. */
@@ -92,6 +95,15 @@ function decode(id: number, system: number, payload: Uint8Array): MavlinkEvent {
     return { type: 'heartbeat', system, ardupilot: payload[5] === MAV_AUTOPILOT_ARDUPILOTMEGA };
   }
   const view = new DataView(payload.buffer);
+  if (id === MSG_GLOBAL_POSITION) {
+    return {
+      type: 'position',
+      system,
+      lat: view.getInt32(4, true) / 1e7,
+      lon: view.getInt32(8, true) / 1e7,
+      height: view.getInt32(16, true) / 1000,
+    };
+  }
   const channels = Array.from({ length: 16 }, (_, i) => view.getUint16(4 + i * 2, true));
   return { type: 'rc', system, channels };
 }

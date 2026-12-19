@@ -1,15 +1,29 @@
 import '@fontsource-variable/archivo/wdth.css';
 import './styles/app.css';
-import { ChevronDown, Keyboard as KeyboardIcon, Plug, Rotate3d, Volume2, VolumeX, X } from 'lucide';
+import { ChevronDown, Keyboard as KeyboardIcon, Plug, Rotate3d, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide';
 import { ChannelView } from './app/channels.ts';
 import { ControlStrip } from './app/control-strip.ts';
 import { Controls } from './app/controls.ts';
 import { byId, dropFocusAfterPointer, icon, readSetting, writeSetting } from './app/dom.ts';
+import type { ElrsWorld } from './app/elrs-protocol.ts';
+import { ElrsLink } from './app/elrs-view.ts';
 import { buildHelp } from './app/help.ts';
 import { Keyboard, type AppAction, type KeyPress } from './app/keyboard.ts';
 import { NeutralFrame } from './app/neutral.ts';
 import { Power, type PowerState } from './app/power.ts';
 import { Screen } from './app/screen.ts';
+import {
+  DEFAULT_SIMULATOR_SETTINGS,
+  SIMULATOR_CONFIG_PATH,
+  SIMULATOR_RETRY_PATH,
+  SIMULATOR_STATE_PATH,
+  SIMULATOR_STOP_PATH,
+  cloneSettings,
+  resolveRadioProfile,
+  type ResolvedProfile,
+  type SimulatorSettings,
+  type SimulatorState,
+} from './app/simulator-config.ts';
 import { SitlLink, openSitlSocket, type LinkState } from './app/sitl-link.ts';
 import { isChannelFrame } from './app/sitl-protocol.ts';
 import { SitlView } from './app/sitl-view.ts';
@@ -28,6 +42,23 @@ const soundButton = byId<HTMLButtonElement>('sound');
 let radio: RadioHandle | null = null;
 let muted = true;
 let keepOnBlur = readSetting('keep-on-blur') === 'yes';
+
+let simState: SimulatorState = {
+  settings: cloneSettings(DEFAULT_SIMULATOR_SETTINGS),
+  backend: {
+    phase: 'ready',
+    message: null,
+    detail: null,
+    processRunning: false,
+    elrsLink: null,
+    usbPort: null,
+    wslAddress: null,
+  },
+  configurable: false,
+};
+let activeProfile: ResolvedProfile = 'txsim';
+let elrs: ElrsLink | null = null;
+let elrsWorld: ElrsWorld = { loss: 0, cut: false };
 
 // Input. Everything that moves a control goes through dispatch.
 
@@ -96,6 +127,7 @@ function isTaken({ code, shiftKey, target }: KeyPress): boolean {
   if (helpDialog.open) return !(code === 'F1' || (code === 'Slash' && shiftKey));
   if (code === 'Escape') return document.querySelector('dialog[open], :popover-open') !== null;
   if (!(target instanceof Element)) return false;
+  if (target.matches('input[type=text], input[type=number], select, textarea')) return true;
   if (target.matches('input[type=range], input[type=radio]')) {
     return /^(Arrow|Home|End|Page|Space)/.test(code);
   }
@@ -120,7 +152,7 @@ let complained = false;
 const power = new Power({
   start: async (onChannels) => {
     const { startFirmware } = await import('./firmware');
-    return startFirmware(screen.canvas, onChannels);
+    return startFirmware(screen.canvas, onChannels, (bytes) => elrs?.send(bytes), { profile: activeProfile });
   },
   onStarted: (firmware) => {
     neutral.restart(controls.parked, performance.now());
@@ -158,6 +190,7 @@ function showPower(state: PowerState): void {
   radio?.setPower(state.phase === 'starting' || state.phase === 'on');
   screen.show(state, pressPower);
   soundButton.hidden = !(state.phase === 'on' && state.canMute);
+  elrs?.setPower(state.phase === 'on');
   if (state.phase === 'off' || state.phase === 'failed') {
     channels.clear();
     screen.blank();
@@ -173,12 +206,13 @@ function setMuted(value: boolean): void {
   byId('sound-text').textContent = muted ? 'Sound off' : 'Sound on';
 }
 
-// SITL link.
+// Unified link, mode, and radio profile management.
 
 let linkWasUp = false;
 
 const sitlView = new SitlView({
   button: byId<HTMLButtonElement>('sitl'),
+  settingsButton: byId<HTMLButtonElement>('link-settings'),
   label: byId('sitl-text'),
   popover: sitlPopover,
   keepOnBlur,
@@ -187,6 +221,14 @@ const sitlView = new SitlView({
   onKeepOnBlur: (keep) => {
     keepOnBlur = keep;
     writeSetting('keep-on-blur', keep ? 'yes' : 'no');
+  },
+  onApplySettings: applySettings,
+  onRetryBackend: () => postBackendAction(SIMULATOR_RETRY_PATH),
+  onStopBackend: () => postBackendAction(SIMULATOR_STOP_PATH),
+  onResetSd: resetSd,
+  onWorld: (world) => {
+    elrsWorld = world;
+    elrs?.setWorld(world);
   },
 });
 
@@ -203,10 +245,93 @@ const link: SitlLink = new SitlLink(openSitlSocket, (state: LinkState) => {
 });
 
 function connectSitl(): void {
+  if (simState.settings.mode === 'elrs') return;
   if (power.state.phase !== 'on') link.refuse('Switch the radio on first.');
   else if (!channels.isFresh(performance.now())) link.refuse('The radio is not producing channel data yet.');
   else if (!controls.parked) link.refuse('Center the sticks and lower the throttle first.');
   else link.connect();
+}
+
+function syncSimulatorState(nextState: SimulatorState, allowBootRestart = true): void {
+  simState = nextState;
+  sitlView.setSimulatorState(nextState);
+
+  const wantElrs = nextState.settings.mode === 'elrs' && nextState.backend.phase !== 'error';
+  if (wantElrs) {
+    if (!elrs) {
+      elrs = new ElrsLink(
+        (bytes) => power.receiveModule(bytes),
+        (status, taken) => sitlView.showElrs(status, taken),
+      );
+      elrs.setWorld(elrsWorld);
+    }
+    elrs.setPower(power.state.phase === 'on');
+  } else if (elrs) {
+    elrs.setPower(false);
+    elrs = null;
+    sitlView.showElrs(null, false);
+  }
+
+  const nextProfile = resolveRadioProfile(nextState.settings.profile, nextState.settings.mode);
+  if (nextProfile !== activeProfile) {
+    activeProfile = nextProfile;
+    if (allowBootRestart) power.restart();
+  }
+}
+
+async function applySettings(nextSettings: SimulatorSettings): Promise<string | null> {
+  if (link.state.phase !== 'off') link.disconnect('Disconnected to switch link mode.');
+  if (nextSettings.mode !== 'elrs' && elrs) {
+    elrs.setPower(false);
+    elrs = null;
+    sitlView.showElrs(null, false);
+  }
+  try {
+    const res = await fetch(SIMULATOR_CONFIG_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(nextSettings),
+    });
+    const data = (await res.json()) as SimulatorState & { error?: string };
+    if (!res.ok) return data.error ?? `Could not update settings (${res.status}).`;
+    syncSimulatorState(data);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Could not reach the TXSIM server.';
+  }
+}
+
+async function postBackendAction(endpoint: string): Promise<void> {
+  if (link.state.phase !== 'off') link.disconnect();
+  try {
+    const res = await fetch(endpoint, { method: 'POST' });
+    if (!res.ok) return;
+    syncSimulatorState((await res.json()) as SimulatorState);
+  } catch {
+    // Ignore transient errors while refreshing backend state.
+  }
+}
+
+async function resetSd(): Promise<void> {
+  link.disconnect('Disconnected to reset radio SD.');
+  elrs?.setPower(false);
+  const wasWanted = power.wanted;
+  power.set(false);
+  await power.settled();
+  const fw = (await import('./firmware')) as { resetProfileSd?: (profile: ResolvedProfile) => Promise<void> };
+  await fw.resetProfileSd?.(activeProfile);
+  if (wasWanted) power.set(true);
+  notify('Radio SD card reset to defaults.');
+}
+
+async function refreshSimulatorState(): Promise<void> {
+  try {
+    const res = await fetch(SIMULATOR_STATE_PATH, { cache: 'no-store' });
+    if (!res.ok) return;
+    syncSimulatorState((await res.json()) as SimulatorState);
+  } catch {
+    // Minimal fixture/static servers do not expose /__txsim/state.
+  }
 }
 
 // Stage.
@@ -258,6 +383,7 @@ cameraView.addEventListener('change', () => {
   showHover(null);
 });
 byId('sitl').prepend(icon(Plug));
+byId('link-settings').append(icon(SlidersHorizontal));
 soundButton.prepend(icon(VolumeX));
 byId('help-close').append(icon(X));
 buildHelp(helpDialog);
@@ -293,4 +419,25 @@ function frame(now: number): void {
 requestAnimationFrame(frame);
 
 void loadRadio();
-setPower(true);
+
+async function init(): Promise<void> {
+  try {
+    const appRes = await fetch('/__txsim', { cache: 'no-store' });
+    if (appRes.ok && appRes.headers.get('x-txsim-configurable') === '1') {
+      const res = await fetch(SIMULATOR_STATE_PATH, { cache: 'no-store' });
+      if (res.ok) {
+        syncSimulatorState((await res.json()) as SimulatorState, false);
+        setInterval(() => {
+          if (simState.configurable && (simState.settings.mode !== 'udp' || sitlPopover.matches(':popover-open'))) {
+            void refreshSimulatorState();
+          }
+        }, 3000);
+      }
+    }
+  } catch {
+    // Minimal servers without /__txsim stay in default Direct UDP mode.
+  }
+  setPower(true);
+}
+
+void init();

@@ -50,10 +50,19 @@ export function writeSetting(name: string, value: string): void {
  * button again instead of the radio's wheel. Keyboard users keep their focus.
  */
 export function dropFocusAfterPointer(root: HTMLElement): void {
-  root.addEventListener('pointerup', () => {
+  root.addEventListener('pointerup', (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest('.sitl-popover, dialog, input, select, textarea')) return;
     requestAnimationFrame(() => {
       const active = document.activeElement;
-      if (active instanceof HTMLElement && active !== document.body) active.blur();
+      if (
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        !active.closest('.sitl-popover, dialog') &&
+        !active.matches('input, select, textarea')
+      ) {
+        active.blur();
+      }
     });
   });
 }

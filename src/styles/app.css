@@ -260,10 +260,29 @@ header.topbar {
   opacity: 0;
 }
 
-.tools .sitl {
+.link-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   margin-left: 6px;
+}
+
+.tools .sitl {
   border-color: var(--line-strong);
   font-weight: 560;
+}
+
+.tools .link-settings {
+  min-width: 34px;
+  justify-content: center;
+  padding: 0 8px;
+  border-color: var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.tools .link-settings .icon {
+  width: 16px;
+  height: 16px;
 }
 
 .sitl .icon {
@@ -931,7 +950,7 @@ dialog::backdrop {
 .sitl-popover {
   position: fixed;
   inset: calc(var(--bar-height) + 8px) 8px auto auto;
-  width: min(348px, calc(100vw - 16px));
+  width: min(376px, calc(100vw - 16px));
   max-height: calc(100dvh - var(--bar-height) - 24px);
   overflow-y: auto;
   margin: 0;
@@ -941,6 +960,121 @@ dialog::backdrop {
   background: var(--paper);
   color: inherit;
   box-shadow: 0 12px 36px rgb(36 39 43 / 0.16);
+}
+
+.link-config {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.link-config.is-busy {
+  opacity: 0.7;
+}
+
+.config-row {
+  display: grid;
+  gap: 4px;
+}
+
+.config-row label,
+.config-field span {
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--ink-soft);
+}
+
+.config-hint {
+  font-weight: 400;
+}
+
+.config-inline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.config-inline select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.link-config select,
+.link-config input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--paper);
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.config-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.config-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.config-field input,
+.config-field select {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.config-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.config-actions:empty {
+  display: none;
+}
+
+.mini-link-btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.mini-link-btn:hover:not(:disabled) {
+  background: var(--well);
+}
+
+.mini-link-btn.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.mini-link-btn.primary:hover:not(:disabled) {
+  background: #3b4046;
+}
+
+.mini-link-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.config-error {
+  font-size: 12px;
+  color: var(--accent-ink);
 }
 
 .sitl-head {
@@ -993,6 +1127,20 @@ dialog::backdrop {
   gap: 8px;
   margin-top: 14px;
   cursor: pointer;
+}
+
+.elrs-loss {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px;
+  margin-top: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.elrs-loss input {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: var(--ink);
 }
 
 .check input {
@@ -1307,7 +1455,7 @@ kbd {
     gap: 6px;
   }
 
-  .tools .sitl {
+  .tools .link-group {
     margin-left: 4px;
   }
 

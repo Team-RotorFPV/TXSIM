@@ -1,7 +1,10 @@
-import type { Firmware } from '../app/power.ts';
+import type { PowerFirmwareOptions, Firmware } from '../app/power.ts';
+import type { ResolvedProfile } from '../app/simulator-config.ts';
 import type { RadioEvent } from '../types.ts';
 import { AudioPlayer } from './audio.ts';
 import { LcdCanvas } from './lcd.ts';
+import { eraseSd } from './persist.ts';
+import { PROFILE_DBS } from './profiles.ts';
 import {
   MAILBOX_BYTES,
   type HostMessage,
@@ -48,9 +51,16 @@ async function awaitPreviousShutdown(): Promise<void> {
   }
 }
 
+export async function resetProfileSd(profile: ResolvedProfile): Promise<void> {
+  await awaitPreviousShutdown();
+  if (typeof indexedDB !== 'undefined') await eraseSd(PROFILE_DBS[profile]);
+}
+
 export async function startFirmware(
   lcd: HTMLCanvasElement,
   onChannels: (us: number[]) => void,
+  onModule: (bytes: Uint8Array<ArrayBuffer>) => void = () => {},
+  options: PowerFirmwareOptions = {},
 ): Promise<Firmware> {
   if (!globalThis.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
     throw new Error('EdgeTX firmware requires cross-origin isolation (COOP/COEP) for SharedArrayBuffer.');
@@ -156,6 +166,9 @@ export async function startFirmware(
         case 'audio':
           if (!destroyed) audio.push(data.samples);
           break;
+        case 'module':
+          if (running && !destroyed) onModule(data.bytes);
+          break;
         case 'trace':
           if (trace) console.debug('[edgetx]', data.text.trimEnd());
           break;
@@ -232,7 +245,7 @@ export async function startFirmware(
       };
       sdWorker.addEventListener('message', onMessage);
       sdWorker.addEventListener('error', onError);
-      const openMsg: ToSd = { type: 'open', base, manifest, memory, trace };
+      const openMsg: ToSd = { type: 'open', base, manifest, memory, trace, profile: options.profile };
       sdWorker.postMessage(openMsg);
     });
 
@@ -277,6 +290,9 @@ export async function startFirmware(
             break;
           case 'audio':
             if (!destroyed) audio.push(msg.samples);
+            break;
+          case 'module':
+            if (running && !destroyed) onModule(msg.bytes);
             break;
           case 'trace':
             if (trace) console.debug('[edgetx]', msg.text.trimEnd());
@@ -439,6 +455,9 @@ export async function startFirmware(
 
   return {
     input,
+    receiveModule: (bytes) => {
+      if (!destroyed) hostWorker.postMessage({ type: 'module', bytes } satisfies ToHost, [bytes.buffer]);
+    },
     destroy,
     setMuted: (muted: boolean) => audio.setMuted(muted),
     version: manifest.version,

@@ -21,6 +21,7 @@ self.onmessage = (event: MessageEvent<ToThread>) => {
         onSpawn: (tid, arg) => post({ type: 'spawn', tid, arg }),
         onAudio: (samples) => post({ type: 'audio', samples }, [samples.buffer]),
         onTrace: (text) => post({ type: 'trace', text }),
+        onModule: (bytes) => post({ type: 'module', bytes }, [bytes.buffer]),
       }),
     )
       .then((instance) => instance.exports as unknown as ThreadExports)

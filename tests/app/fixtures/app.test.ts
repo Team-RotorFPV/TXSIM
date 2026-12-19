@@ -10,6 +10,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build } from 'vite';
 import { attachBridge } from '../../../server/bridge.ts';
 import { createAppServer } from '../../../server/http.ts';
+import { attachSimulator, type SimulatorController } from '../../../server/simulator.ts';
+import { DEFAULT_SIMULATOR_SETTINGS } from '../../../src/app/simulator-config.ts';
 import { heartbeat, rcChannels } from '../../sitl/mavlink-writer.ts';
 import { fixtureBuild } from './vite.ts';
 
@@ -396,4 +398,98 @@ describe('fixture app browser tests', () => {
       assert.deepEqual(errors, []);
     });
   }
+
+  test('unified mode & profile switching works in desktop and mobile views', async (t) => {
+    const sitl = dgram.createSocket('udp4');
+    sitl.bind(0, '127.0.0.1');
+    await once(sitl, 'listening');
+    t.after(() => new Promise<void>((done) => sitl.close(() => done())));
+    const sitlPort = sitl.address().port;
+
+    let sim: SimulatorController | null = null;
+    const server = createAppServer(
+      outDir,
+      {},
+      () => sim?.activeModule(),
+      (req, res, pathname, port) => (sim ? sim.handleApi(req, res, pathname, port) : false),
+    );
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    sim = attachSimulator(server, {
+      initial: {
+        ...DEFAULT_SIMULATOR_SETTINGS,
+        udp: { sitlPort, telemetry: 'off' },
+      },
+      ops: {
+        arduCopterExists: () => false,
+        wslExec: async () => '  0: 00000000:1690 00000000:0000 0A 0\n\nmode=crsf\n',
+        spawnElrs: () => {
+          throw new Error('not spawned in browser test');
+        },
+      },
+    });
+    t.after(async () => {
+      await sim?.close();
+      server.closeAllConnections();
+      server.close();
+    });
+
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    t.after(() => context.close());
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto(url);
+    await page.waitForFunction(() => document.querySelector('#status')?.getAttribute('data-phase') === 'on');
+    await page.waitForFunction(() => !(document.querySelector('#link-settings') as HTMLElement).hidden);
+    await assertCleanLayout(page, 'unified desktop 1280x800');
+
+    // Open settings without auto-connecting.
+    await page.click('#link-settings');
+    assert.equal(await page.textContent('#sitl-text'), 'Connect SITL');
+    assert.equal(await page.isVisible('#link-mode'), true);
+
+    // Clicking form controls inside the popover must keep focus (not blur on pointerup) and allow typing.
+    await page.click('#link-mode');
+    await page.waitForTimeout(50);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'link-mode');
+    await page.click('input[aria-label="Direct SITL RC UDP port"]');
+    await page.waitForTimeout(50);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+      'Direct SITL RC UDP port',
+    );
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('9');
+    const expectedPort = `${Math.floor(sitlPort / 10)}9`;
+    assert.equal(await page.isVisible('.config-actions .mini-link-btn.primary'), true);
+    await page.click('.config-actions .mini-link-btn.primary');
+    await page.waitForFunction(
+      (portText) => (document.querySelector('.sitl-detail')?.textContent ?? '').includes(portText),
+      expectedPort,
+    );
+
+    // Switch to Built-in ArduCopter SITL (shows clear error when ArduCopter.exe is absent).
+    await page.selectOption('#link-mode', 'local-sitl');
+    await page.waitForFunction(() => /could not find/i.test(document.querySelector('.sitl-detail')?.textContent ?? ''));
+    assert.equal(await page.textContent('#sitl-text'), 'ArduCopter SITL not found');
+
+    // Switch radio profile to ADDC -> restarts fixture firmware cleanly.
+    const startsBefore = await page.evaluate(() => window.probe.starts);
+    await page.selectOption('#radio-profile', 'addc');
+    await page.waitForFunction((prev) => window.probe.starts > prev, startsBefore);
+    await page.waitForFunction(() => document.querySelector('#status')?.getAttribute('data-phase') === 'on');
+
+    // Switch back to udp mode and verify mobile 360x740 layout with #link-settings visible.
+    await page.selectOption('#link-mode', 'udp');
+    await page.waitForFunction(() => document.querySelector('#sitl-text')?.textContent === 'Connect SITL');
+    await page.click('.sitl-close');
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.waitForTimeout(50);
+    await assertCleanLayout(page, 'unified mobile 360x740', 36);
+    assert.deepEqual(errors, []);
+  });
 });

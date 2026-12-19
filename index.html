@@ -40,9 +40,21 @@
           <span id="sound-text">Sound off</span>
         </button>
         <button type="button" id="keyboard" title="Keyboard controls (?)" aria-keyshortcuts="?"><span>Keyboard</span></button>
-        <button type="button" id="sitl" class="sitl" popovertarget="sitl-popover" aria-expanded="false">
-          <span id="sitl-text">Connect SITL</span>
-        </button>
+        <div class="link-group">
+          <button type="button" id="sitl" class="sitl" popovertarget="sitl-popover" aria-expanded="false">
+            <span id="sitl-text">Connect SITL</span>
+          </button>
+          <button
+            type="button"
+            id="link-settings"
+            class="link-settings"
+            popovertarget="sitl-popover"
+            aria-expanded="false"
+            title="Link mode and radio profile"
+            aria-label="Link mode and radio profile"
+            hidden
+          ></button>
+        </div>
       </nav>
     </header>
 
@@ -64,7 +76,7 @@
       </aside>
     </main>
 
-    <div id="sitl-popover" class="sitl-popover" popover aria-label="ArduPilot SITL link"></div>
+    <div id="sitl-popover" class="sitl-popover" popover aria-label="Simulator link and mode"></div>
 
     <dialog id="help" class="help" aria-labelledby="help-title">
       <header>

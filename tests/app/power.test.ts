@@ -84,3 +84,54 @@ test('frames from a firmware that was switched off are dropped', async () => {
   starts[0]!.send([3]);
   assert.deepEqual(frames, [[1]]);
 });
+
+test('can power back on cleanly after synchronous power-off', async () => {
+  const { power, phases, starts, live } = setup();
+  power.set(true);
+  starts[0]!.resolve();
+  await settle();
+  assert.equal(live(), 1);
+
+  power.set(false);
+  await settle();
+  assert.equal(live(), 0);
+  assert.equal(power.state.phase, 'off');
+
+  power.set(true);
+  assert.equal(starts.length, 2);
+  starts[1]!.resolve();
+  await settle();
+  assert.equal(live(), 1);
+  assert.equal(power.state.phase, 'on');
+  assert.deepEqual(phases, ['starting', 'on', 'off', 'starting', 'on']);
+});
+
+test('restart stops the running firmware and boots a fresh one', async () => {
+  const { power, phases, starts, live } = setup();
+  power.set(true);
+  starts[0]!.resolve();
+  await settle();
+  assert.equal(live(), 1);
+
+  power.restart();
+  await settle();
+  assert.equal(live(), 0);
+  assert.equal(starts.length, 2);
+  starts[1]!.resolve();
+  await settle();
+  assert.equal(live(), 1);
+  assert.equal(power.state.phase, 'on');
+  assert.deepEqual(phases, ['starting', 'on', 'off', 'starting', 'on']);
+});
+
+test('switching off during a pending restart keeps the radio off', async () => {
+  const { power, starts, live } = setup();
+  power.set(true);
+  power.restart();
+  power.set(false);
+  starts[0]!.resolve();
+  await settle();
+  assert.equal(live(), 0);
+  assert.equal(starts.length, 1);
+  assert.equal(power.state.phase, 'off');
+});

@@ -12,8 +12,8 @@ export class SdStore {
     this.#database = database;
   }
 
-  static async open(): Promise<SdStore> {
-    const request = indexedDB.open(DATABASE, 1);
+  static async open(dbName = DATABASE): Promise<SdStore> {
+    const request = indexedDB.open(dbName, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'path' });
     const database = await done(request);
     database.onversionchange = () => database.close();
@@ -104,9 +104,9 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
 }
 
 /** Wipes the card back to the bundled image. Only while the radio is off. */
-export function eraseSd(): Promise<void> {
+export function eraseSd(dbName = DATABASE): Promise<void> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(DATABASE);
+    const request = indexedDB.deleteDatabase(dbName);
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);
   });

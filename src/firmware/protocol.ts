@@ -1,3 +1,5 @@
+import type { ResolvedProfile } from '../app/simulator-config.ts';
+
 /**
  * What the firmware's workers share.
  *
@@ -88,6 +90,8 @@ export type ThreadMessage =
   | { type: 'idle' }
   | { type: 'audio'; samples: Int16Array<ArrayBuffer> }
   | { type: 'trace'; text: string }
+  /** Bytes the radio sends to its internal RF module. */
+  | { type: 'module'; bytes: Uint8Array<ArrayBuffer> }
   | { type: 'crashed'; message: string };
 
 export type ToThread = { type: 'setup'; setup: ThreadSetup } | { type: 'run'; tid: number; arg: number };
@@ -102,6 +106,8 @@ export type HardwareEvent =
 export type ToHost =
   | { type: 'boot'; setup: ThreadSetup; utcOffset: number }
   | { type: 'input'; event: HardwareEvent }
+  /** Bytes from the internal RF module. */
+  | { type: 'module'; bytes: Uint8Array<ArrayBuffer> }
   | { type: 'stop' };
 
 export type HostMessage =
@@ -115,13 +121,15 @@ export interface Manifest {
   version: string;
   module: string;
   sdcard: string;
+  /** More archives for the card, over the first one. */
+  extras?: string[];
   sounds: string;
   /** Files written over the SD image, as paths below `defaults/`. */
   defaults: string[];
 }
 
 export type ToSd =
-  | { type: 'open'; base: string; manifest: Manifest; memory: WebAssembly.Memory; trace: boolean }
+  | { type: 'open'; base: string; manifest: Manifest; memory: WebAssembly.Memory; trace: boolean; profile?: ResolvedProfile }
   | { type: 'thread'; mailbox: SharedArrayBuffer; port: MessagePort }
   | { type: 'flush'; close?: boolean };
 

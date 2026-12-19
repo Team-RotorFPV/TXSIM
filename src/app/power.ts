@@ -1,9 +1,16 @@
 import type { RadioEvent } from '../types.ts';
+import type { ResolvedProfile } from './simulator-config.ts';
+
+export interface PowerFirmwareOptions {
+  profile?: ResolvedProfile;
+}
 
 export interface Firmware {
   input(event: RadioEvent): void;
   destroy(): void;
   setMuted?(muted: boolean): void;
+  /** Bytes from the RF module to the radio. */
+  receiveModule?(bytes: Uint8Array<ArrayBuffer>): void;
   version?: string;
 }
 
@@ -29,8 +36,10 @@ export class Power {
   state: PowerState = { phase: 'off' };
   #options: PowerOptions;
   #wanted = false;
+  #restart = false;
   #firmware: Firmware | null = null;
   #settling = false;
+  #settledWaiters: (() => void)[] = [];
 
   constructor(options: PowerOptions) {
     this.#options = options;
@@ -41,9 +50,19 @@ export class Power {
   }
 
   set(on: boolean): void {
-    if (on === this.#wanted) return;
+    if (!on) this.#restart = false;
+    if (on === this.#wanted && !this.#restart) return;
     this.#wanted = on;
     if (!this.#firmware) this.#report(on ? { phase: 'starting' } : { phase: 'off' });
+    void this.#settle();
+  }
+
+  /** Cleanly stops and reboots the running firmware (e.g. after switching radio profile). */
+  restart(): void {
+    if (!this.#wanted && !this.#firmware) return;
+    this.#restart = true;
+    this.#wanted = false;
+    if (!this.#firmware) this.#report({ phase: 'starting' });
     void this.#settle();
   }
 
@@ -51,8 +70,18 @@ export class Power {
     if (this.#wanted) this.#firmware?.input(event);
   }
 
+  receiveModule(bytes: Uint8Array<ArrayBuffer>): void {
+    if (this.#wanted) this.#firmware?.receiveModule?.(bytes);
+  }
+
   setMuted(muted: boolean): void {
     this.#firmware?.setMuted?.(muted);
+  }
+
+  /** Waits until any pending power transition has completed. */
+  async settled(): Promise<void> {
+    if (!this.#settling) return;
+    await new Promise<void>((resolve) => this.#settledWaiters.push(resolve));
   }
 
   #report(state: PowerState): void {
@@ -63,11 +92,26 @@ export class Power {
   async #settle(): Promise<void> {
     if (this.#settling) return;
     this.#settling = true;
-    while (this.#wanted !== (this.#firmware !== null)) {
-      if (this.#wanted) await this.#start();
-      else this.#stop();
+    try {
+      while (this.#wanted !== (this.#firmware !== null) || this.#restart) {
+        if (this.#firmware && (!this.#wanted || this.#restart)) {
+          this.#stop();
+          if (this.#restart) {
+            this.#restart = false;
+            this.#wanted = true;
+            this.#report({ phase: 'starting' });
+          }
+        } else if (this.#wanted && !this.#firmware) {
+          this.#restart = false;
+          await this.#start();
+        } else {
+          this.#restart = false;
+        }
+      }
+    } finally {
+      this.#settling = false;
+      for (const resolve of this.#settledWaiters.splice(0)) resolve();
     }
-    this.#settling = false;
   }
 
   async #start(): Promise<void> {

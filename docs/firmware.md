@@ -75,8 +75,9 @@ EdgeTX uses `wasi:thread-spawn` with shared linear memory (`WebAssembly.Memory({
 All EdgeTX firmware binaries, SD card assets, and scripts in `public/firmware/` are licensed under **GPLv2** (see [public/firmware/LICENSE](../public/firmware/LICENSE)) and come from official EdgeTX releases:
 
 - **Firmware source**: <https://github.com/EdgeTX/edgetx/tree/v3.0.0-rc1>
-- **WASM module**: Extracted from [EdgeTX Companion v3.0.0-rc1 Windows](https://github.com/EdgeTX/edgetx/releases/tag/v3.0.0-rc1) (`edgetx-companion-windows-v3.0.0-rc1.zip`, SHA-256 `e1a1ace105c44336429faea37813ebc04c3632421491136dad3a06cfd1d175de`)
-  - `public/firmware/edgetx-tx16s-simulator.wasm` (`5,339,736` bytes, SHA-256 `65d50a7299db4d0431835ea24b055a165571577792c71ee99f7e65bd6f6bcfe1`)
+- **WASM module**: Built from that source with [edgetx-module-port.patch](../firmware-tools/edgetx-module-port.patch) by [build-firmware.sh](../firmware-tools/build-firmware.sh). EdgeTX's official simulator build drops everything the radio sends to its RF module. The patch hands those bytes to the host (`simuModuleSendBuffer`), takes the module's replies (`simuModuleReceive`) and lets the module set the mixer's rate.
+  - `public/firmware/edgetx-tx16s-simulator.wasm` (`5,341,761` bytes, SHA-256 `f5197a98ac963354706dee6360a127733346d8814f0a9f2fbdc3fae6e5de3931`)
+- **Yaapu and ExpressLRS menu**: `elrs-yaapu.zip`, from [Yaapu](https://github.com/yaapu/FrskyTelemetryScript) commit `267060f` (480 x 272, English voice) and ExpressLRS 4.1.0's `elrs.lua`, both GPLv3
 - **SD card image**: [c480x272.zip](https://github.com/EdgeTX/edgetx-sdcard/releases/download/v2.12.3/c480x272.zip) (`3,804,421` bytes, SHA-256 `b116f3875a3d82e4da18d9b4a4da77a2555596e14039bd7184e790354acf48dc`)
 - **English voice pack**: [edgetx-sdcard-sounds-en-2.12.3.zip](https://github.com/EdgeTX/edgetx-sdcard-sounds/releases/download/v2.12.3/edgetx-sdcard-sounds-en-2.12.3.zip) (`24,574,891` bytes, SHA-256 `7ba0755b81b44c14df824bf57e6ba6f4b8b4c77129b77bfb24078b4fc81a4852`), mounted lazily under `SOUNDS/` without blocking startup
 
@@ -84,7 +85,8 @@ Verify or re-fetch bundled assets:
 
 ```sh
 node firmware-tools/verify-assets.mjs
-node firmware-tools/fetch-assets.mjs   # requires 7z on PATH to extract from Companion installer
+node firmware-tools/fetch-assets.mjs    # SD card, sounds and license
+bash firmware-tools/build-firmware.sh   # the WASM module and elrs-yaapu.zip, on Linux or in WSL
 ```
 
 ## Limitations

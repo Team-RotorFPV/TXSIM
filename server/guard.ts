@@ -29,3 +29,8 @@ export function checkUpgrade(req: IncomingMessage, port: number): string | null 
   if (req.headers.origin !== `http://${req.headers.host}`) return 'unexpected Origin header';
   return null;
 }
+
+/** Ensures a state-changing HTTP request came from the page served by this server. */
+export function checkSameOrigin(req: IncomingMessage, port: number): string | null {
+  return checkUpgrade(req, port);
+}

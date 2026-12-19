@@ -1,0 +1,218 @@
+diff --git a/radio/src/mixer_scheduler.cpp b/radio/src/mixer_scheduler.cpp
+index 2a6ae40..8b70efa 100644
+--- a/radio/src/mixer_scheduler.cpp
++++ b/radio/src/mixer_scheduler.cpp
+@@ -23,6 +23,8 @@
+ #include "tasks/mixer_task.h"
+ #include "hal/usb_driver.h"
+ #include "os/sleep.h"
++#include "hal/usb_driver.h"
++#include "timers_driver.h"
+ 
+ #include "dataconstants.h"
+ #include <string.h>
+@@ -48,14 +50,22 @@ bool mixerSchedulerWaitForTrigger(uint8_t timeoutMs)
+     return true;
+   }
+ #else
+-  sleep_ms(timeoutMs);
+-  return true;
++  // No hardware timer here: sleep until the next slot of the current period.
++  static uint32_t next = 0;
++  const uint32_t period = getMixerSchedulerPeriod();
++  for (uint8_t i = 0;; i++) {
++    const int32_t left = (int32_t)(next - timersGetUsTick());
++    if (left <= 0 || left > MAX_REFRESH_RATE) {
++      next = (left < -(int32_t)(4 * period) || left > 0) ? timersGetUsTick() + period
++                                                         : next + period;
++      return false;
++    }
++    if (i >= timeoutMs) return true;
++    sleep_ms(1);
++  }
+ #endif
+ }
+ 
+-#if !defined(SIMU)
+-
+-// Global trigger flag
+ 
+ // Mixer schedule
+ struct MixerSchedule {
+@@ -108,6 +118,14 @@ uint16_t mixerSchedulerGetPeriod(uint8_t moduleIdx)
+   return mixerSchedules[moduleIdx].period;
+ }
+ 
++#if defined(SIMU)
++void mixerSchedulerStart() {}
++void mixerSchedulerStop() {}
++void mixerSchedulerEnableTrigger() {}
++void mixerSchedulerDisableTrigger() {}
++void mixerSchedulerSoftTrigger() {}
++void mixerSchedulerISRTrigger() {}
++#else
+ void mixerSchedulerISRTrigger()
+ {
+   BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+diff --git a/radio/src/mixer_scheduler.h b/radio/src/mixer_scheduler.h
+index d7b1080..d4490d4 100644
+--- a/radio/src/mixer_scheduler.h
++++ b/radio/src/mixer_scheduler.h
+@@ -29,7 +29,7 @@
+ #define MIN_REFRESH_RATE       850 /* us */
+ #define MAX_REFRESH_RATE     50000 /* us */
+ 
+-#if !defined(SIMU)
++// The simulator keeps the schedule too, so a module can set the channel rate.
+ 
+ // Call once to initialize the mixer scheduler
+ void mixerSchedulerInit();
+@@ -61,23 +61,6 @@ uint16_t getMixerSchedulerPeriod();
+ // Trigger mixer from an ISR
+ void mixerSchedulerISRTrigger();
+ 
+-#else
+-
+-#define mixerSchedulerInit()
+-#define mixerSchedulerStart()
+-#define mixerSchedulerStop()
+-#define mixerSchedulerSetPeriod(m,p) ((void)(p))
+-#define mixerSchedulerGetPeriod(m) ((uint16_t)MIXER_SCHEDULER_DEFAULT_PERIOD_US)
+-
+-#define mixerSchedulerEnableTrigger()
+-#define mixerSchedulerDisableTrigger()
+-
+-#define mixerSchedulerSoftTrigger()
+-
+-#define getMixerSchedulerPeriod() (MIXER_SCHEDULER_DEFAULT_PERIOD_US)
+-#define mixerSchedulerISRTrigger()
+-
+-#endif
+ 
+ // Wait for the scheduler timer to trigger
+ // returns true if timeout, false otherwise
+diff --git a/radio/src/targets/simu/module_drivers.cpp b/radio/src/targets/simu/module_drivers.cpp
+index 69dd010..975ccf9 100644
+--- a/radio/src/targets/simu/module_drivers.cpp
++++ b/radio/src/targets/simu/module_drivers.cpp
+@@ -23,6 +23,7 @@
+ #include "hal/serial_driver.h"
+ #include "hal/module_port.h"
+ #include "dataconstants.h"
++#include "simulib.h"
+ #include "debug.h"
+ 
+ void intmoduleStop() {}
+@@ -60,8 +61,16 @@ void stop_intmodule_heartbeat() {}
+ 
+ static bool _sport_used = false;
+ 
+-static void* init(void* ctx, const etx_serial_init*)
++// The internal module's UART goes to the host, see simuModule*() in simulib.h
++static uint8_t _int_module = INTERNAL_MODULE;
++
++static void* init(void* ctx, const etx_serial_init* params)
+ {
++  if (ctx == (void*)&_int_module) {
++    simuModuleStart(_int_module, params->baudrate);
++    return ctx;
++  }
++
+   if (ctx == nullptr) {
+     return (void*)1;
+   }
+@@ -80,12 +89,16 @@ static void* init(void* ctx, const etx_serial_init*)
+ 
+ static void deinit(void* ctx)
+ {
++  if (ctx == (void*)&_int_module) simuModuleStop(_int_module);
+   if (ctx != (void*)&_sport_used) return;
+   _sport_used = false;
+ }
+ 
+-static void sendByte(void*, uint8_t) {}
+-static void sendBuffer(void*, const uint8_t*, uint32_t) {}
++static void sendBuffer(void* ctx, const uint8_t* data, uint32_t len)
++{
++  if (ctx == (void*)&_int_module) simuModuleSendBuffer(_int_module, data, len);
++}
++static void sendByte(void* ctx, uint8_t b) { sendBuffer(ctx, &b, 1); }
+ static bool txCompleted(void*) { return true; }
+ static void waitForTxCompleted(void*) {}
+ static int getByte(void*,uint8_t*) { return -1; }
+@@ -140,7 +153,7 @@ const etx_module_port_t _internal_ports[] = {
+     .type = ETX_MOD_TYPE_SERIAL,
+     .dir_flags = ETX_MOD_DIR_TX_RX | ETX_MOD_FULL_DUPLEX,
+     .drv = { .serial = &_fakeSerialDriver },
+-    .hw_def = nullptr,
++    .hw_def = &_int_module,
+   },
+ #else // INTMODULE_USART
+   {
+diff --git a/radio/src/targets/simu/simulib.cpp b/radio/src/targets/simu/simulib.cpp
+index b06400d..6a186f6 100644
+--- a/radio/src/targets/simu/simulib.cpp
++++ b/radio/src/targets/simu/simulib.cpp
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include "simulib.h"
++#include "tasks/mixer_task.h"
+ #include "simulcd.h"
+ 
+ #include "hal/adc_driver.h"
+@@ -555,6 +556,9 @@ void simuAuxSerialStart(uint8_t, uint32_t, uint8_t) {}
+ void simuAuxSerialStop(uint8_t) {}
+ void simuAuxSerialSetBaudrate(uint8_t, uint32_t) {}
+ void simuAuxSerialSendBuffer(uint8_t, const uint8_t*, uint32_t) {}
++void simuModuleStart(uint8_t, uint32_t) {}
++void simuModuleStop(uint8_t) {}
++void simuModuleSendBuffer(uint8_t, const uint8_t*, uint32_t) {}
+ #endif
+ 
+ // Per-port bridge state.  TX is forwarded to the host via WASM imports;
+@@ -859,6 +863,24 @@ void simuSendTelemetry(uint8_t module, uint8_t protocol,
+   }
+ }
+ 
++void simuModuleReceive(uint8_t module, const uint8_t* data, uint32_t len)
++{
++  mixerTaskLock();  // the mixer task starts and stops modules
++  void* ctx = nullptr;
++  auto drv = pulsesGetModuleDriver(module);
++  if (drv && drv->ctx && drv->drv && drv->drv->processFrame) {
++    ctx = drv->ctx;
++    while (len > 0) {
++      uint8_t n = len > 64 ? 64 : len;
++      drv->drv->processFrame(ctx, (uint8_t*)data, n, getTelemetryRxBuffer(module),
++                             &getTelemetryRxBufferCount(module));
++      data += n;
++      len -= n;
++    }
++  }
++  mixerTaskUnlock();
++}
++
+ void simuLuaReloadPermanentScripts()
+ {
+ #if defined(LUA)
+diff --git a/radio/src/targets/simu/simulib.h b/radio/src/targets/simu/simulib.h
+index 73d143e..ad7f2f7 100644
+--- a/radio/src/targets/simu/simulib.h
++++ b/radio/src/targets/simu/simulib.h
+@@ -240,6 +240,15 @@ void WASM_IMPORT(simuAuxSerialSetBaudrate)(uint8_t port_nr, uint32_t baudrate);
+ void WASM_IMPORT(simuAuxSerialSendBuffer)(uint8_t port_nr, const uint8_t* data,
+                                          uint32_t len);
+ 
++// Internal module UART (firmware -> host): what a CRSF module would receive.
++void WASM_IMPORT(simuModuleStart)(uint8_t module, uint32_t baudrate);
++void WASM_IMPORT(simuModuleStop)(uint8_t module);
++void WASM_IMPORT(simuModuleSendBuffer)(uint8_t module, const uint8_t* data,
++                                       uint32_t len);
++// Internal module UART (host -> firmware): raw bytes from the module.
++void WASM_EXPORT(simuModuleReceive)(uint8_t module, const uint8_t* data,
++                                    uint32_t len);
++
+ // Boot tracking: the menus task sets simuInitDone after edgeTxInit(); the
+ // GUI loop (simuGuiHook) or the B&W LCD refresh then latches simuBootComplete
+ // via simuCheckBootComplete() once the Lua interpreter is running too.

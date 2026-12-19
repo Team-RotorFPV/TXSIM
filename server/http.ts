@@ -40,11 +40,27 @@ const TYPES: Record<string, string> = {
   '.mp3': 'audio/mpeg',
 };
 
-/** Serves a built site from `root`. The caller decides where it listens. */
-export function createAppServer(root: string): Server {
+export type ApiHandler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+  port: number,
+) => Promise<boolean> | boolean;
+
+/**
+ * Serves a built site from `root`. The caller decides where it listens.
+ * `replace` holds text to serve instead of a file, by URL path. `module` tells the page
+ * which RF module the radio has, when one is simulated.
+ */
+export function createAppServer(
+  root: string,
+  replace: Record<string, string> = {},
+  module?: 'elrs' | (() => 'elrs' | undefined),
+  onApi?: ApiHandler,
+): Server {
   const base = path.resolve(root);
   const server = createServer((req, res) => {
-    handle(base, server, req, res).catch(() => {
+    handle(base, replace, module, onApi, server, req, res).catch(() => {
       if (!res.headersSent) res.writeHead(500);
       res.end();
     });
@@ -54,6 +70,9 @@ export function createAppServer(root: string): Server {
 
 async function handle(
   base: string,
+  replace: Record<string, string>,
+  module: 'elrs' | (() => 'elrs' | undefined) | undefined,
+  onApi: ApiHandler | undefined,
   server: Server,
   req: IncomingMessage,
   res: ServerResponse,
@@ -69,7 +88,6 @@ async function handle(
 
   const port = (server.address() as AddressInfo | null)?.port ?? 0;
   if (!isAllowedHost(req.headers.host, port)) return fail(403, 'TXSIM only answers to localhost.\n');
-  if (req.method !== 'GET' && req.method !== 'HEAD') return fail(405, 'Method not allowed.\n');
 
   let pathname: string;
   try {
@@ -77,9 +95,27 @@ async function handle(
   } catch {
     return fail(400, 'Bad request.\n');
   }
+
+  if (onApi && pathname.startsWith(`${APP_PATH}/`)) {
+    if (await onApi(req, res, pathname, port)) return;
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') return fail(405, 'Method not allowed.\n');
+
   if (pathname === APP_PATH) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end('{"app":"txsim"}');
+    const activeModule = typeof module === 'function' ? module() : module;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    };
+    if (onApi) headers['X-Txsim-Configurable'] = '1';
+    res.writeHead(200, headers);
+    res.end(JSON.stringify({ app: 'txsim', module: activeModule }));
+    return;
+  }
+  if (Object.hasOwn(replace, pathname)) {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : replace[pathname]);
     return;
   }
   if (pathname.endsWith('/')) pathname += 'index.html';

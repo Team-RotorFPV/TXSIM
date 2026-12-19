@@ -136,21 +136,29 @@ export async function isUdpPortFree(port: number): Promise<boolean> {
   });
 }
 
+export async function findBusySitlPorts(ports: { rcInPort: number; telemetryPort: number }): Promise<string[]> {
+  const [rcFree, telemetryFree] = await Promise.all([
+    isUdpPortFree(ports.rcInPort),
+    isUdpPortFree(ports.telemetryPort),
+  ]);
+  const busy: string[] = [];
+  if (!rcFree) busy.push(`UDP ${ports.rcInPort} (SITL RC input)`);
+  if (!telemetryFree) busy.push(`UDP ${ports.telemetryPort} (SITL MAVLink telemetry)`);
+  return busy;
+}
+
 export async function findBusyPorts(ports: {
   webPort: number;
   rcInPort: number;
   telemetryPort: number;
 }): Promise<string[]> {
-  const [webFree, rcFree, telemetryFree] = await Promise.all([
+  const [webFree, sitlBusy] = await Promise.all([
     isTcpPortFree(ports.webPort),
-    isUdpPortFree(ports.rcInPort),
-    isUdpPortFree(ports.telemetryPort),
+    findBusySitlPorts(ports),
   ]);
   const busy: string[] = [];
   if (!webFree) busy.push(`TCP ${ports.webPort} (TXSIM web server)`);
-  if (!rcFree) busy.push(`UDP ${ports.rcInPort} (SITL RC input)`);
-  if (!telemetryFree) busy.push(`UDP ${ports.telemetryPort} (SITL MAVLink telemetry)`);
-  return busy;
+  return [...busy, ...sitlBusy];
 }
 
 export function prepareSitlWorkDir(workDir: string): string {
@@ -160,7 +168,7 @@ export function prepareSitlWorkDir(workDir: string): string {
   return parmPath;
 }
 
-function killSpawnedChild(child: ChildProcess | null): void {
+export function killSpawnedChild(child: ChildProcess | null): void {
   const pid = child?.pid;
   if (!child || !pid || child.exitCode !== null || child.signalCode !== null) return;
   try {
