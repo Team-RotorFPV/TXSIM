@@ -1,0 +1,39 @@
+{
+  "name": "txsim",
+  "version": "0.1.0",
+  "description": "RadioMaster TX16S running EdgeTX in the browser, with a loopback RC link to ArduPilot SITL",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node server/index.ts",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "test": "node --test \"tests/app/**/*.test.ts\" \"tests/sitl/**/*.test.ts\"",
+    "test:app": "node --test \"tests/app/**/*.test.ts\"",
+    "test:sitl": "node --test \"tests/sitl/**/*.test.ts\"",
+    "test:radio": "node --test \"tests/radio*.test.ts\"",
+    "test:firmware": "node --test \"tests/firmware/*.test.ts\"",
+    "test:all": "node --test \"tests/**/*.test.ts\"",
+    "verify:assets": "node firmware-tools/verify-assets.mjs",
+    "verify": "npm run typecheck && npm run build && npm run verify:assets && npm run test:all"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "lucide": "^1.94.0",
+    "three": "^0.187.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}

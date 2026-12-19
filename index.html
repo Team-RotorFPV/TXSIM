@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f6f5f2" />
+    <meta name="description" content="A RadioMaster TX16S running EdgeTX in the browser." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>TXSIM</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1 class="brand">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="1.75" y="1.75" width="20.5" height="20.5" rx="6" />
+          <path d="M8 16l6.5-6.5" />
+          <circle cx="15.5" cy="8.5" r="3.5" />
+        </svg>
+        TXSIM
+      </h1>
+      <p class="status" id="status" data-phase="off" role="status" aria-live="polite">
+        <i class="dot" aria-hidden="true"></i><strong>TX16S</strong><span id="status-text">Off</span>
+      </p>
+      <nav class="tools" aria-label="Simulator">
+        <div class="view-group">
+          <button type="button" id="reset-view" title="Reset the view (V)" aria-keyshortcuts="v"><span>Reset view</span></button>
+          <label class="view-picker" title="Choose a camera view">
+            <select id="camera-view" aria-label="Choose a camera view">
+              <option value="" hidden>Camera view</option>
+              <option value="front">Front</option>
+              <option value="detail">Controls close-up</option>
+              <option value="left">Left side</option>
+              <option value="right">Right side</option>
+              <option value="rear">Rear</option>
+            </select>
+          </label>
+        </div>
+        <button type="button" id="sound" title="Sound (M)" aria-pressed="false" aria-keyshortcuts="m" hidden>
+          <span id="sound-text">Sound off</span>
+        </button>
+        <button type="button" id="keyboard" title="Keyboard controls (?)" aria-keyshortcuts="?"><span>Keyboard</span></button>
+        <button type="button" id="sitl" class="sitl" popovertarget="sitl-popover" aria-expanded="false">
+          <span id="sitl-text">Connect SITL</span>
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="stage" aria-label="Radio model">
+        <div id="radio" class="radio"></div>
+        <div id="stage-message" class="stage-message" role="alert" hidden>
+          <p></p>
+          <p class="detail"></p>
+        </div>
+        <p id="notice" class="notice" role="status" aria-live="polite"></p>
+        <p id="hint" class="hint"></p>
+      </section>
+
+      <aside class="panel" aria-label="Instruments">
+        <section id="screen" class="screen-slot" aria-label="Radio screen"></section>
+        <section id="channels" class="channels" aria-label="Channels"></section>
+        <section id="controls" class="strip" aria-label="Controls"></section>
+      </aside>
+    </main>
+
+    <div id="sitl-popover" class="sitl-popover" popover aria-label="ArduPilot SITL link"></div>
+
+    <dialog id="help" class="help" aria-labelledby="help-title">
+      <header>
+        <h2 id="help-title">Keyboard controls</h2>
+        <button type="button" id="help-close" aria-label="Close"></button>
+      </header>
+      <div class="help-groups"></div>
+    </dialog>
+
+    <noscript>TXSIM needs JavaScript and WebAssembly.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

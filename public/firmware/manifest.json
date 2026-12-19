@@ -1,0 +1,11 @@
+{
+  "version": "3.0.0-rc1",
+  "module": "edgetx-tx16s-simulator.wasm",
+  "sdcard": "c480x272.zip",
+  "sounds": "edgetx-sdcard-sounds-en-2.12.3.zip",
+  "defaults": [
+    "RADIO/radio.yml",
+    "MODELS/labels.yml",
+    "MODELS/model1.yml"
+  ]
+}
